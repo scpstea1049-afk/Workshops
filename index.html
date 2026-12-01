@@ -140,6 +140,8 @@
                                 <option value="custom">自訂其他學校 / 機關...</option>
                             </select>
                             <input v-if="applicant.school === 'custom'" v-model="applicant.customSchool" type="text" placeholder="請輸入學校全名" class="mt-2 w-full rounded-lg border-slate-300 border p-2 text-sm">
+                            <label class="block text-[11px] font-medium text-slate-500 mt-2 mb-1">學校地址（供 Google Map 與自動測距定位，可自行修改）</label>
+                            <input v-model="applicant.originAddress" @input="onOriginAddressInput" type="text" placeholder="例：雲林縣古坑鄉崁腳村南昌6號" class="w-full rounded-lg border-slate-300 border p-2 text-xs">
                         </div>
 
                         <div class="grid grid-cols-2 gap-3">
@@ -305,7 +307,7 @@
                                         <option value="custom">自訂研習地點...</option>
                                     </select>
                                     <input v-if="trip.destinationPreset === 'custom'" v-model="trip.destinationCustom" @input="scheduleAutoDistance(trip)" type="text" placeholder="輸入研習地點或地址（輸入後自動計算）" class="mt-1 w-full rounded-md border-slate-300 border p-1.5 text-xs">
-                                    <button v-if="trip.destinationPreset === 'custom'" type="button" @click="trip.kmManual = false; autoCalcDistance(trip)" class="mt-1 px-2 py-1 text-[11px] font-medium bg-blue-600 hover:bg-blue-700 text-white rounded"><i class="fa-solid fa-calculator"></i> 立即計算學校至此地點公里數</button>
+                                    <button v-if="trip.destinationPreset" type="button" @click="trip.kmManual = false; autoCalcDistance(trip)" class="mt-1 px-2 py-1 text-[11px] font-medium bg-blue-600 hover:bg-blue-700 text-white rounded"><i class="fa-solid fa-calculator"></i> 立即計算學校至此地點公里數</button>
                                     <div v-if="trip.calcMsg" class="mt-1 text-[11px] leading-snug" :class="trip.calcStatus === 'ok' ? 'text-emerald-600' : (trip.calcStatus === 'loading' ? 'text-blue-600' : 'text-amber-600')">
                                         <i class="fa-solid" :class="trip.calcStatus === 'ok' ? 'fa-circle-check' : (trip.calcStatus === 'loading' ? 'fa-spinner fa-spin' : 'fa-triangle-exclamation')"></i>
                                         {{ trip.calcMsg }}
@@ -704,6 +706,9 @@
                 };
 
                 const getMapLocation = (name) => {
+                    if (name === getSchoolDisplayName() && (applicant.value.originAddress || '').trim()) {
+                        return applicant.value.originAddress.trim();
+                    }
                     return schoolAddresses[name] || name;
                 };
 
@@ -720,6 +725,7 @@
                 const applicant = ref({
                     school: '雲林縣斗六市斗六國民小學',
                     customSchool: '',
+                    originAddress: '',
                     department: '教務處',
                     title: '教師',
                     name: '',
@@ -821,8 +827,13 @@
                 const activeTripModal = ref({});
 
                 // 學校改變時更新行程起點
+                const onOriginAddressInput = () => {
+                    trips.value.forEach(trip => { trip.kmManual = false; scheduleAutoDistance(trip); });
+                };
+
                 const onSchoolChange = () => {
                     const schoolName = getSchoolDisplayName();
+                    applicant.value.originAddress = schoolAddresses[schoolName] || '';
                     trips.value.forEach(trip => {
                         trip.origin = schoolName;
                         trip.kmManual = false;
@@ -855,6 +866,9 @@
                     const noNumber = text.replace(/\d+(之\d+)?號.*$/, '');
                     push(noNumber, true);
                     push(noNumber.replace(/[^\s\d鄉鎮市區縣]{1,3}[村里]/, ''), true);
+                    // 最後手段：只定位到鄉鎮中心（誤差大，會明確警示）
+                    const tm = text.match(/([\u4e00-\u9fa5]{2}縣)?([\u4e00-\u9fa5]{2}[鄉鎮市])/);
+                    if (tm && tm[1]) list.push({ q: tm[1] + tm[2], approx: true, town: true });
                     return list;
                 };
 
@@ -889,7 +903,7 @@
                                 const r = await fn(cand.q);
                                 anyOk = true;
                                 if (r) {
-                                    const pt = { ...r, approx: cand.approx };
+                                    const pt = { ...r, approx: cand.approx, town: !!cand.town };
                                     geoCache[key] = pt;
                                     return pt;
                                 }
@@ -920,6 +934,7 @@
                     const seq = (trip.calcSeq = (trip.calcSeq || 0) + 1);
                     trip.calcStatus = 'loading';
                     trip.calcMsg = '自動測距中…';
+                    let stage = '定位';
                     try {
                         const from = await geocode(getMapLocation(trip.origin || getSchoolDisplayName()));
                         const to = await geocode(destText);
@@ -929,22 +944,37 @@
                             trip.calcMsg = (!from ? '查無出發學校定位' : '查無此研習地點') + '，請改輸入含縣市鄉鎮的完整地址或場地名稱（如「台中市北區學士路140號」），或手動填入公里數。';
                             return;
                         }
-                        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=false`);
-                        const j = await r.json();
+                        stage = '路線';
+                        const coords = `${from.lon},${from.lat};${to.lon},${to.lat}`;
+                        const routers = [
+                            `https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords}?overview=false`,
+                            `https://router.project-osrm.org/route/v1/driving/${coords}?overview=false`
+                        ];
+                        let j = null, routeErr = null;
+                        for (const u of routers) {
+                            try {
+                                const r = await fetch(u);
+                                if (!r.ok) throw new Error('HTTP ' + r.status);
+                                const d = await r.json();
+                                if (d.routes && d.routes.length) { j = d; break; }
+                                routeErr = new Error(d.code || 'no route');
+                            } catch (e) { routeErr = e; }
+                        }
                         if (seq !== trip.calcSeq) return;
-                        if (!j.routes || !j.routes.length) throw new Error('no route');
+                        if (!j) throw routeErr || new Error('no route');
                         const km = Math.round(j.routes[0].distance / 100) / 10;
                         trip.singleKm = km;
                         calculateTripMileage(trip);
                         if (!trip.mapProofUrl) trip.mapProofUrl = getGoogleMapsUrl(trip);
                         const rate = trip.transType === 'scooter' ? rates.value.scooterRate : rates.value.carRate;
                         trip.calcStatus = 'ok';
-                        const approxNote = (from.approx || to.approx) ? '【地點為概略定位，誤差可能較大】' : '';
+                        const approxNote = (from.town || to.town) ? '【僅定位到鄉鎮中心，誤差大，務必以 Google Map 公里數覆核並手動修正】' : ((from.approx || to.approx) ? '【地點為概略定位，誤差可能較大】' : '');
                         trip.calcMsg = `已自動計算：${km} km × $${rate} × 2 = $${trip.transCost}（${from.label || '出發地'} → ${to.label || '目的地'}；概算，請以 Google Map 為準）${approxNote}`;
                     } catch (e) {
                         if (seq !== trip.calcSeq) return;
                         trip.calcStatus = 'warn';
-                        trip.calcMsg = '自動測距失敗（網路或服務忙碌），請手動填入公里數。';
+                        trip.calcMsg = `自動測距失敗：${stage}服務無法連線或回應異常（${(e && e.message) || '未知錯誤'}），請稍後按「立即計算」重試，或手動填入公里數。`;
+                        console.error('自動測距失敗', stage, e);
                     }
                 };
 
@@ -1176,6 +1206,7 @@
                     getSchoolDisplayName,
                     onDestinationChange,
                     scheduleAutoDistance,
+                    onOriginAddressInput,
                     autoCalcDistance,
                     calculateTripMileage,
                     onMiscTypeChange,
