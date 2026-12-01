@@ -296,6 +296,7 @@
                                 <div>
                                     <label class="block text-xs font-medium text-slate-600 mb-1">出發點 (預設學校)</label>
                                     <input v-model="trip.origin" type="text" class="w-full rounded-md border-slate-300 border p-2 text-xs bg-slate-100 font-medium" readonly>
+                                    <div v-if="getMapLocation(trip.origin) !== trip.origin" class="mt-1 text-[11px] text-emerald-600"><i class="fa-solid fa-location-dot"></i> 定位座標：{{ getMapLocation(trip.origin) }}</div>
                                 </div>
                                 <div>
                                     <label class="block text-xs font-medium text-slate-600 mb-1">研習地點 / 目的地</label>
@@ -379,7 +380,7 @@
                             <!-- 佐證網址與說明 -->
                             <div class="mb-3">
                                 <label class="block text-[11px] font-medium text-slate-500 mb-1">Google Maps 佐證連結 / 測距備註 (供主計核銷對照)</label>
-                                <input v-model="trip.mapProofUrl" type="text" placeholder="例：https://maps.app.goo.gl/... 或註記：經 Google Map 導航單程 12.8 公里" class="w-full rounded border-slate-300 border p-1.5 text-xs text-slate-700">
+                                <input v-model="trip.mapProofUrl" @input="trip.mapProofAuto = false" type="text" placeholder="例：https://maps.app.goo.gl/... 或註記：經 Google Map 導航單程 12.8 公里" class="w-full rounded border-slate-300 border p-1.5 text-xs text-slate-700">
                             </div>
 
                             <!-- 膳雜費與住宿費區 -->
@@ -834,6 +835,7 @@
                     applicant.value.originAddress = schoolAddresses[schoolName] || '';
                     trips.value.forEach(trip => {
                         trip.origin = schoolName;
+                        if (trip.mapProofAuto && trip.destinationPreset) trip.mapProofUrl = getGoogleMapsUrl(trip);
                         trip.kmManual = false;
                         scheduleAutoDistance(trip);
                     });
@@ -965,7 +967,7 @@
                         const km = Math.round(j.routes[0].distance / 100) / 10;
                         trip.singleKm = km;
                         calculateTripMileage(trip);
-                        if (!trip.mapProofUrl) trip.mapProofUrl = getGoogleMapsUrl(trip);
+                        if (!trip.mapProofUrl || trip.mapProofAuto) { trip.mapProofUrl = getGoogleMapsUrl(trip); trip.mapProofAuto = true; }
                         const rate = trip.transType === 'scooter' ? rates.value.scooterRate : rates.value.carRate;
                         trip.calcStatus = 'ok';
                         const approxNote = (from.town || to.town) ? '【僅定位到鄉鎮中心，誤差大，務必以 Google Map 公里數覆核並手動修正】' : ((from.approx || to.approx) ? '【地點為概略定位，誤差可能較大】' : '');
@@ -1206,6 +1208,7 @@
                     getSchoolDisplayName,
                     onDestinationChange,
                     scheduleAutoDistance,
+                    getMapLocation,
                     onOriginAddressInput,
                     autoCalcDistance,
                     calculateTripMileage,
