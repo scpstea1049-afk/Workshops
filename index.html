@@ -140,8 +140,6 @@
                                 <option value="custom">自訂其他學校 / 機關...</option>
                             </select>
                             <input v-if="applicant.school === 'custom'" v-model="applicant.customSchool" type="text" placeholder="請輸入學校全名" class="mt-2 w-full rounded-lg border-slate-300 border p-2 text-sm">
-                            <label class="block text-[11px] font-medium text-slate-500 mt-2 mb-1">學校地址（供 Google Map 與自動測距定位，可自行修改）</label>
-                            <input v-model="applicant.originAddress" @input="onOriginAddressInput" type="text" placeholder="例：雲林縣古坑鄉崁腳村南昌6號" class="w-full rounded-lg border-slate-300 border p-2 text-xs">
                         </div>
 
                         <div class="grid grid-cols-2 gap-3">
@@ -700,9 +698,9 @@
                 };
 
                 // Google Map 專用地址對照表：學校名稱在 Google 地圖查不到時，改用實際地址搜尋
-                // 興昌國小：雲林縣古坑鄉崁腳村南昌6號 (來源：學校官網)
+                // 興昌國小：以使用者提供之座標定位 (緯度,經度)
                 const schoolAddresses = {
-                    '雲林縣古坑鄉興昌國民小學': '雲林縣古坑鄉崁腳村南昌6號'
+                    '雲林縣古坑鄉興昌國民小學': '23.611919,120.536196'
                 };
 
                 const getMapLocation = (name) => {
@@ -896,6 +894,8 @@
                     const key = (text || '').trim();
                     if (!key) return null;
                     if (geoCache[key]) return geoCache[key];
+                    const cm = key.match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
+                    if (cm) return { lat: cm[1], lon: cm[2], label: '指定座標', approx: false, town: false };
                     let lastErr = null, anyOk = false;
                     for (const cand of buildQueries(key)) {
                         for (const fn of [geoPhoton, geoNominatim]) {
