@@ -100,6 +100,10 @@
                 </div>
             </div>
 
+            <div class="flex flex-col items-end gap-2">
+            <div class="text-sm text-slate-700">
+                <span class="font-bold text-slate-900">雜費標準：</span>縣內雜費 半天 88元　全天 175元　縣外 350元
+            </div>
             <div class="flex items-center gap-3">
                 <button @click="resetForm" class="px-4 py-2 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-2">
                     <i class="fa-solid fa-rotate-left"></i> 清空重填
@@ -110,6 +114,7 @@
                 <button @click="triggerPrint" class="px-5 py-2.5 text-sm font-semibold text-white bg-ylblue-600 hover:bg-ylblue-700 rounded-lg shadow-sm transition-all flex items-center gap-2">
                     <i class="fa-solid fa-print"></i> 列印報支單與佐證 (A4)
                 </button>
+            </div>
             </div>
         </header>
 
@@ -243,20 +248,6 @@
                         <span>大寫金額：</span>
                         <span class="font-semibold text-amber-300">{{ totalExpenseInChinese }}</span>
                     </div>
-                    <div class="grid grid-cols-3 gap-2 mt-4 text-center text-xs">
-                        <div class="bg-slate-800 p-2 rounded-lg">
-                            <div class="text-slate-400">交通費</div>
-                            <div class="font-bold mt-0.5">${{ formatNumber(totalTransport) }}</div>
-                        </div>
-                        <div class="bg-slate-800 p-2 rounded-lg">
-                            <div class="text-slate-400">膳雜費</div>
-                            <div class="font-bold mt-0.5">${{ formatNumber(totalMisc) }}</div>
-                        </div>
-                        <div class="bg-slate-800 p-2 rounded-lg">
-                            <div class="text-slate-400">住宿費</div>
-                            <div class="font-bold mt-0.5">${{ formatNumber(totalLodging) }}</div>
-                        </div>
-                    </div>
                 </div>
 
             </div>
@@ -310,10 +301,14 @@
                                     <label class="block text-xs font-medium text-slate-600 mb-1">研習地點 / 目的地</label>
                                     <select v-model="trip.destinationPreset" @change="onDestinationChange(trip)" class="w-full rounded-md border-slate-300 border p-2 text-xs font-medium">
                                         <option value="">請選擇常用研習地點...</option>
-                                        <option v-for="dest in commonDestinations" :key="dest.name" :value="dest.name">{{ dest.name }} (估{{ dest.defaultKm }}km)</option>
+                                        <option v-for="dest in commonDestinations" :key="dest.name" :value="dest.name">{{ dest.name }}</option>
                                         <option value="custom">自訂研習地點...</option>
                                     </select>
-                                    <input v-if="trip.destinationPreset === 'custom'" v-model="trip.destinationCustom" type="text" placeholder="輸入研習地點或地址" class="mt-1 w-full rounded-md border-slate-300 border p-1.5 text-xs">
+                                    <input v-if="trip.destinationPreset === 'custom'" v-model="trip.destinationCustom" @input="scheduleAutoDistance(trip)" type="text" placeholder="輸入研習地點或地址（輸入後自動計算）" class="mt-1 w-full rounded-md border-slate-300 border p-1.5 text-xs">
+                                    <div v-if="trip.calcMsg" class="mt-1 text-[11px] leading-snug" :class="trip.calcStatus === 'ok' ? 'text-emerald-600' : (trip.calcStatus === 'loading' ? 'text-blue-600' : 'text-amber-600')">
+                                        <i class="fa-solid" :class="trip.calcStatus === 'ok' ? 'fa-circle-check' : (trip.calcStatus === 'loading' ? 'fa-spinner fa-spin' : 'fa-triangle-exclamation')"></i>
+                                        {{ trip.calcMsg }}
+                                    </div>
                                 </div>
                                 <div>
                                     <label class="block text-xs font-medium text-slate-600 mb-1">交通方式 (直接點擊切換)</label>
@@ -350,7 +345,7 @@
                                 <template v-if="trip.transType === 'car' || trip.transType === 'scooter'">
                                     <div>
                                         <label class="block text-[11px] font-medium text-slate-500">Google地圖單程 (km)</label>
-                                        <input v-model.number="trip.singleKm" @input="calculateTripMileage(trip)" type="number" min="0" step="0.1" class="w-full rounded border-slate-300 border p-1.5 text-xs font-bold text-slate-800">
+                                        <input v-model.number="trip.singleKm" @input="trip.kmManual = true; calculateTripMileage(trip)" type="number" min="0" step="0.1" class="w-full rounded border-slate-300 border p-1.5 text-xs font-bold text-slate-800">
                                     </div>
                                     <div>
                                         <label class="block text-[11px] font-medium text-slate-500">計算公式</label>
@@ -581,6 +576,10 @@
                 </div>
             </div>
 
+            <div class="mt-2 text-[10px] text-black">
+                雜費標準：縣內雜費 半天 88元　全天 175元　縣外 350元
+            </div>
+
             <!-- 頁尾宣告 -->
             <div class="mt-2 text-[9px] text-slate-500 text-right">
                 雲林縣國民小學差旅費管理系統產製 ｜ 計算標準：汽車單程×{{ rates.carRate }}×2 / 機車單程×{{ rates.scooterRate }}×2 (含 Google Maps 距離測量佐證)
@@ -697,12 +696,23 @@
                     ]
                 };
 
+                // Google Map 專用地址對照表：學校名稱在 Google 地圖查不到時，改用實際地址搜尋
+                // 興昌國小：雲林縣古坑鄉崁腳村南昌路6號 (來源：學校官網)
+                const schoolAddresses = {
+                    '雲林縣古坑鄉興昌國民小學': '雲林縣古坑鄉崁腳村南昌路6號'
+                };
+
+                const getMapLocation = (name) => {
+                    return schoolAddresses[name] || name;
+                };
+
                 // 常用研習地點預設 (附估算單程參考公里數)
+                // query：用於自動測距的搜尋字串；defaultKm：自動測距失敗時的備用估值
                 const commonDestinations = [
-                    { name: '雲林縣政府 / 教育處 (斗六市)', defaultKm: 5 },
-                    { name: '土庫教育研習中心', defaultKm: 18 },
-                    { name: '斗六教育研習中心', defaultKm: 4 },
-                    { name: '國立臺中教育大學 (台中市)', defaultKm: 58 }
+                    { name: '雲林縣政府 / 教育處 (斗六市)', query: '雲林縣政府 斗六市', defaultKm: 5 },
+                    { name: '土庫教育研習中心', query: '雲林縣土庫鎮 土庫國小', defaultKm: 18 },
+                    { name: '斗六教育研習中心', query: '雲林縣斗六市 斗六國小', defaultKm: 4 },
+                    { name: '國立臺中教育大學 (台中市)', query: '國立臺中教育大學', defaultKm: 58 }
                 ];
 
                 // 出差報支人基本資料
@@ -762,10 +772,12 @@
                             transDesc = `大眾運輸 $${t.transCost}`;
                         }
 
-                        return `[行程${idx + 1}] ${formatDate(t.date)} ${t.origin}➔${getDestinationName(t)} | 車資: ${transDesc} | 膳雜: $${t.miscCost} | 住宿: $${t.lodgingCost} | 小計: $${formatNumber(getTripSubtotal(t))}`;
+                        return `[行程${idx + 1}] ${formatDate(t.date)} ${t.origin}➔${getDestinationName(t)} | 車資: ${transDesc}`;
                     }).join('\n');
 
-                    const textToCopy = `總金額：NT$ ${formatNumber(totalExpense.value)} (${totalExpenseInChinese.value})\n${tripDetails}`;
+                    const textToCopy = trips.value.length > 1
+                        ? `${tripDetails}\n車資合計：$${formatNumber(totalTransport.value)}`
+                        : tripDetails;
 
                     const textarea = document.createElement('textarea');
                     textarea.value = textToCopy;
@@ -812,7 +824,73 @@
                     const schoolName = getSchoolDisplayName();
                     trips.value.forEach(trip => {
                         trip.origin = schoolName;
+                        trip.kmManual = false;
+                        scheduleAutoDistance(trip);
                     });
+                };
+
+                // ===== 研習地點輸入後自動測距並計算公式 =====
+                // 以 OpenStreetMap(Nominatim) 定位 + OSRM 汽車路線取得單程公里數，
+                // 結果僅供概算，最終請以 Google Map 實查為準，並貼上佐證連結。
+                const geoCache = {};
+                const geocode = async (text) => {
+                    const key = text.trim();
+                    if (geoCache[key]) return geoCache[key];
+                    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tw&accept-language=zh-TW&q=' + encodeURIComponent(key);
+                    const res = await fetch(url);
+                    if (!res.ok) throw new Error('geocode http ' + res.status);
+                    const data = await res.json();
+                    if (!data.length) return null;
+                    const pt = { lat: data[0].lat, lon: data[0].lon };
+                    geoCache[key] = pt;
+                    return pt;
+                };
+
+                const timers = new WeakMap();
+                const scheduleAutoDistance = (trip) => {
+                    clearTimeout(timers.get(trip));
+                    if (trip.destinationPreset === 'custom' && !(trip.destinationCustom || '').trim()) {
+                        trip.calcMsg = '';
+                        return;
+                    }
+                    timers.set(trip, setTimeout(() => autoCalcDistance(trip), 900));
+                };
+
+                const autoCalcDistance = async (trip) => {
+                    if (trip.transType === 'transit' || trip.kmManual) return;
+                    const destText = trip.destinationPreset === 'custom'
+                        ? (trip.destinationCustom || '').trim()
+                        : ((commonDestinations.find(d => d.name === trip.destinationPreset) || {}).query || '');
+                    if (!destText) return;
+
+                    const seq = (trip.calcSeq = (trip.calcSeq || 0) + 1);
+                    trip.calcStatus = 'loading';
+                    trip.calcMsg = '自動測距中…';
+                    try {
+                        const from = await geocode(getMapLocation(trip.origin || getSchoolDisplayName()));
+                        const to = await geocode(destText);
+                        if (seq !== trip.calcSeq) return;
+                        if (!from || !to) {
+                            trip.calcStatus = 'warn';
+                            trip.calcMsg = (!from ? '查無出發學校定位' : '查無此研習地點') + '，請輸入更完整地址，或手動填入公里數。';
+                            return;
+                        }
+                        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=false`);
+                        const j = await r.json();
+                        if (seq !== trip.calcSeq) return;
+                        if (!j.routes || !j.routes.length) throw new Error('no route');
+                        const km = Math.round(j.routes[0].distance / 100) / 10;
+                        trip.singleKm = km;
+                        calculateTripMileage(trip);
+                        if (!trip.mapProofUrl) trip.mapProofUrl = getGoogleMapsUrl(trip);
+                        const rate = trip.transType === 'scooter' ? rates.value.scooterRate : rates.value.carRate;
+                        trip.calcStatus = 'ok';
+                        trip.calcMsg = `已自動計算：${km} km × $${rate} × 2 = $${trip.transCost}（概算，請以 Google Map 為準）`;
+                    } catch (e) {
+                        if (seq !== trip.calcSeq) return;
+                        trip.calcStatus = 'warn';
+                        trip.calcMsg = '自動測距失敗（網路或服務忙碌），請手動填入公里數。';
+                    }
                 };
 
                 const getSchoolDisplayName = () => {
@@ -823,13 +901,16 @@
                 };
 
                 const onDestinationChange = (trip) => {
+                    trip.kmManual = false;
+                    trip.calcMsg = '';
                     if (trip.destinationPreset && trip.destinationPreset !== 'custom') {
                         const found = commonDestinations.find(d => d.name === trip.destinationPreset);
                         if (found) {
-                            trip.singleKm = found.defaultKm;
+                            trip.singleKm = found.defaultKm; // 先放估值，自動測距成功後會覆蓋
                             calculateTripMileage(trip);
                         }
                     }
+                    scheduleAutoDistance(trip);
                 };
 
                 // 公式計算：依設定費率（汽車：單程×carRate×2，機車：單程×scooterRate×2）
@@ -881,10 +962,10 @@
                     }
                 };
 
-                // 產生 Google Maps 導航與測距網址
+                // 產生 Google Maps 導航與測距網址 (學校一律優先使用實際地址)
                 const getGoogleMapsUrl = (trip) => {
-                    const origin = encodeURIComponent(trip.origin || getSchoolDisplayName());
-                    const destName = getDestinationName(trip);
+                    const origin = encodeURIComponent(getMapLocation(trip.origin || getSchoolDisplayName()));
+                    const destName = getMapLocation(getDestinationName(trip));
                     const destination = encodeURIComponent(destName);
                     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving`;
                 };
@@ -1039,6 +1120,7 @@
                     onSchoolChange,
                     getSchoolDisplayName,
                     onDestinationChange,
+                    scheduleAutoDistance,
                     calculateTripMileage,
                     onMiscTypeChange,
                     addTripRow,
