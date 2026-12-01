@@ -305,6 +305,7 @@
                                         <option value="custom">自訂研習地點...</option>
                                     </select>
                                     <input v-if="trip.destinationPreset === 'custom'" v-model="trip.destinationCustom" @input="scheduleAutoDistance(trip)" type="text" placeholder="輸入研習地點或地址（輸入後自動計算）" class="mt-1 w-full rounded-md border-slate-300 border p-1.5 text-xs">
+                                    <button v-if="trip.destinationPreset === 'custom'" type="button" @click="trip.kmManual = false; autoCalcDistance(trip)" class="mt-1 px-2 py-1 text-[11px] font-medium bg-blue-600 hover:bg-blue-700 text-white rounded"><i class="fa-solid fa-calculator"></i> 立即計算學校至此地點公里數</button>
                                     <div v-if="trip.calcMsg" class="mt-1 text-[11px] leading-snug" :class="trip.calcStatus === 'ok' ? 'text-emerald-600' : (trip.calcStatus === 'loading' ? 'text-blue-600' : 'text-amber-600')">
                                         <i class="fa-solid" :class="trip.calcStatus === 'ok' ? 'fa-circle-check' : (trip.calcStatus === 'loading' ? 'fa-spinner fa-spin' : 'fa-triangle-exclamation')"></i>
                                         {{ trip.calcMsg }}
@@ -697,9 +698,9 @@
                 };
 
                 // Google Map 專用地址對照表：學校名稱在 Google 地圖查不到時，改用實際地址搜尋
-                // 興昌國小：雲林縣古坑鄉崁腳村南昌路6號 (來源：學校官網)
+                // 興昌國小：雲林縣古坑鄉崁腳村南昌6號 (來源：學校官網)
                 const schoolAddresses = {
-                    '雲林縣古坑鄉興昌國民小學': '雲林縣古坑鄉崁腳村南昌路6號'
+                    '雲林縣古坑鄉興昌國民小學': '雲林縣古坑鄉崁腳村南昌6號'
                 };
 
                 const getMapLocation = (name) => {
@@ -833,17 +834,70 @@
                 // 以 OpenStreetMap(Nominatim) 定位 + OSRM 汽車路線取得單程公里數，
                 // 結果僅供概算，最終請以 Google Map 實查為準，並貼上佐證連結。
                 const geoCache = {};
-                const geocode = async (text) => {
-                    const key = text.trim();
-                    if (geoCache[key]) return geoCache[key];
-                    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tw&accept-language=zh-TW&q=' + encodeURIComponent(key);
+
+                // 由使用者輸入產生多組搜尋寫法（全名 → 簡稱 → 去門牌 → 去村里），依序嘗試
+                const buildQueries = (raw) => {
+                    const text = (raw || '').trim();
+                    const list = [{ q: text, approx: false }];
+                    const push = (q, approx) => { q = q.trim(); if (q && !list.some(x => x.q === q)) list.push({ q, approx }); };
+
+                    // 學校：雲林縣古坑鄉興昌國民小學 → 興昌國小 古坑鄉
+                    const sm = text.match(/(?:雲林縣)?(?:立)?([\u4e00-\u9fa5]{2}[鄉鎮市])?([\u4e00-\u9fa5]{1,6}?)國民(?:中)?小學/);
+                    if (sm) {
+                        push(`${sm[2]}國小 ${sm[1] || ''}`, false);
+                        push(`${sm[2]}國小`, false);
+                    }
+                    push(text.replace(/^[\u4e00-\u9fa5]{2}縣/, ''), false);
+                    if (/臺|台/.test(text)) push(text.includes('臺') ? text.replace(/臺/g, '台') : text.replace(/台/g, '臺'), false);
+                    // 地址：去掉村里、門牌號，逐步放寬（視為概略位置）
+                    const noVillage = text.replace(/[^\s\d鄉鎮市區縣]{1,3}[村里]/, '');
+                    push(noVillage, true);
+                    const noNumber = text.replace(/\d+(之\d+)?號.*$/, '');
+                    push(noNumber, true);
+                    push(noNumber.replace(/[^\s\d鄉鎮市區縣]{1,3}[村里]/, ''), true);
+                    return list;
+                };
+
+                const geoPhoton = async (q) => {
+                    const url = 'https://photon.komoot.io/api/?limit=1&bbox=119.3,21.8,122.1,25.4&q=' + encodeURIComponent(q);
                     const res = await fetch(url);
-                    if (!res.ok) throw new Error('geocode http ' + res.status);
-                    const data = await res.json();
-                    if (!data.length) return null;
-                    const pt = { lat: data[0].lat, lon: data[0].lon };
-                    geoCache[key] = pt;
-                    return pt;
+                    if (!res.ok) throw new Error('photon ' + res.status);
+                    const d = await res.json();
+                    const f = d.features && d.features[0];
+                    if (!f) return null;
+                    const p = f.properties || {};
+                    return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], label: [p.name, p.county || p.city || p.district].filter(Boolean).join(' ') };
+                };
+
+                const geoNominatim = async (q) => {
+                    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tw&accept-language=zh-TW&q=' + encodeURIComponent(q);
+                    const res = await fetch(url);
+                    if (!res.ok) throw new Error('nominatim ' + res.status);
+                    const d = await res.json();
+                    if (!d.length) return null;
+                    return { lat: d[0].lat, lon: d[0].lon, label: (d[0].display_name || '').split(',').slice(0, 2).join(' ') };
+                };
+
+                const geocode = async (text) => {
+                    const key = (text || '').trim();
+                    if (!key) return null;
+                    if (geoCache[key]) return geoCache[key];
+                    let lastErr = null, anyOk = false;
+                    for (const cand of buildQueries(key)) {
+                        for (const fn of [geoPhoton, geoNominatim]) {
+                            try {
+                                const r = await fn(cand.q);
+                                anyOk = true;
+                                if (r) {
+                                    const pt = { ...r, approx: cand.approx };
+                                    geoCache[key] = pt;
+                                    return pt;
+                                }
+                            } catch (e) { lastErr = e; }
+                        }
+                    }
+                    if (!anyOk && lastErr) throw lastErr;
+                    return null;
                 };
 
                 const timers = new WeakMap();
@@ -872,7 +926,7 @@
                         if (seq !== trip.calcSeq) return;
                         if (!from || !to) {
                             trip.calcStatus = 'warn';
-                            trip.calcMsg = (!from ? '查無出發學校定位' : '查無此研習地點') + '，請輸入更完整地址，或手動填入公里數。';
+                            trip.calcMsg = (!from ? '查無出發學校定位' : '查無此研習地點') + '，請改輸入含縣市鄉鎮的完整地址或場地名稱（如「台中市北區學士路140號」），或手動填入公里數。';
                             return;
                         }
                         const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=false`);
@@ -885,7 +939,8 @@
                         if (!trip.mapProofUrl) trip.mapProofUrl = getGoogleMapsUrl(trip);
                         const rate = trip.transType === 'scooter' ? rates.value.scooterRate : rates.value.carRate;
                         trip.calcStatus = 'ok';
-                        trip.calcMsg = `已自動計算：${km} km × $${rate} × 2 = $${trip.transCost}（概算，請以 Google Map 為準）`;
+                        const approxNote = (from.approx || to.approx) ? '【地點為概略定位，誤差可能較大】' : '';
+                        trip.calcMsg = `已自動計算：${km} km × $${rate} × 2 = $${trip.transCost}（${from.label || '出發地'} → ${to.label || '目的地'}；概算，請以 Google Map 為準）${approxNote}`;
                     } catch (e) {
                         if (seq !== trip.calcSeq) return;
                         trip.calcStatus = 'warn';
@@ -1121,6 +1176,7 @@
                     getSchoolDisplayName,
                     onDestinationChange,
                     scheduleAutoDistance,
+                    autoCalcDistance,
                     calculateTripMileage,
                     onMiscTypeChange,
                     addTripRow,
