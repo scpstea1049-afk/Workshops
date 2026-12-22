@@ -94,7 +94,7 @@
                     <h1 class="text-2xl font-bold text-slate-900 tracking-tight">雲林縣國小差旅費計算與 Google 地圖佐證系統</h1>
                     <p class="text-sm text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
                         <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-800">全縣20鄉鎮國小完整版</span>
-                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">版本 1201-1318</span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">雲林縣版 1222</span>
                         <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800"><i class="fa-solid fa-route mr-1"></i>Google Map自動帶入</span>
                         <span>汽車：單程公里×3×2 ｜ 機車：單程公里×2×2</span>
                     </p>
@@ -303,7 +303,7 @@
                                     <label class="block text-xs font-medium text-slate-600 mb-1">研習地點 / 目的地</label>
                                     <select v-model="trip.destinationPreset" @change="onDestinationChange(trip)" class="w-full rounded-md border-slate-300 border p-2 text-xs font-medium">
                                         <option value="">請選擇常用研習地點...</option>
-                                        <option v-for="dest in commonDestinations" :key="dest.name" :value="dest.name">{{ dest.name }}</option>
+                                        <option v-for="dest in destinationsFor(trip)" :key="dest.name" :value="dest.name">{{ dest.name }}<template v-if="dest.km !== undefined">（{{ dest.km }} km）</template></option>
                                         <option value="custom">自訂研習地點...</option>
                                     </select>
                                     <input v-if="trip.destinationPreset === 'custom'" v-model="trip.destinationCustom" @input="scheduleAutoDistance(trip)" type="text" placeholder="輸入研習地點或地址（輸入後自動計算）" class="mt-1 w-full rounded-md border-slate-300 border p-1.5 text-xs">
@@ -381,7 +381,7 @@
                             <!-- 佐證網址與說明 -->
                             <div class="mb-3">
                                 <label class="block text-[11px] font-medium text-slate-500 mb-1">Google Maps 佐證連結 / 測距備註 (供主計核銷對照)</label>
-                                <input v-model="trip.mapProofUrl" @input="trip.mapProofAuto = false" type="text" placeholder="例：https://maps.app.goo.gl/... 或註記：經 Google Map 導航單程 12.8 公里" class="w-full rounded border-slate-300 border p-1.5 text-xs text-slate-700">
+                                <input v-model="trip.mapProofUrl" @input="trip.mapProofAuto = false; trip.mapProofTable = false" type="text" placeholder="例：https://maps.app.goo.gl/... 或註記：經 Google Map 導航單程 12.8 公里" class="w-full rounded border-slate-300 border p-1.5 text-xs text-slate-700">
                             </div>
 
                             <!-- 膳雜費與住宿費區 -->
@@ -709,7 +709,10 @@
                     if (name === getSchoolDisplayName() && (applicant.value.originAddress || '').trim()) {
                         return applicant.value.originAddress.trim();
                     }
-                    return schoolAddresses[name] || name;
+                    if (schoolAddresses[name]) return schoolAddresses[name];
+                    const inTable = Object.values(schoolDestinationTables).some(list => list.some(d => d.name === name));
+                    if (inTable && !name.startsWith('雲林縣')) return '雲林縣 ' + name;
+                    return name;
                 };
 
                 // 常用研習地點預設 (附估算單程參考公里數)
@@ -720,6 +723,62 @@
                     { name: '斗六教育研習中心', query: '雲林縣斗六市 斗六國小', defaultKm: 4 },
                     { name: '國立臺中教育大學 (台中市)', query: '國立臺中教育大學', defaultKm: 58 }
                 ];
+
+                // 各校「差旅費簡易表（汽車版）」固定公里數（單程，km）：有表者選地點即直接帶入，不再自動測距
+                const schoolDestinationTables = {
+                    '雲林縣古坑鄉興昌國民小學': [
+                        { name: '雲林縣政府', km: 12.8 },
+                        { name: '土庫教研中心', km: 23.9 },
+                        { name: '斗六教研中心', km: 11 },
+                        { name: '鎮西國小', km: 11.8 },
+                        { name: '鎮東國小', km: 13.7 },
+                        { name: '公誠國小', km: 13.7 },
+                        { name: '虎尾國小', km: 25.1 },
+                        { name: '虎尾多功能活動中心', km: 23.3 },
+                        { name: '古坑國中小', km: 5.6 },
+                        { name: '桂林國小', km: 8.8 },
+                        { name: '草嶺國小', km: 34.9 },
+                        { name: '華南國小', km: 7.7 },
+                        { name: '水碓國小', km: 7.4 },
+                        { name: '東和國小', km: 9.7 },
+                        { name: '華山國小', km: 8.3 },
+                        { name: '斗南鎮公所', km: 12 },
+                        { name: '僑真國小', km: 11.8 },
+                        { name: '文安國小', km: 14 },
+                        { name: '重光國小', km: 9.6 },
+                        { name: '水林鄉公所', km: 48.5 },
+                        { name: '溝壩郵局', km: 8.3 },
+                        { name: '梅山郵局', km: 5.3 },
+                        { name: '大東國小', km: 16 },
+                        { name: '崙背國小', km: 41.1 },
+                        { name: '斗六國小', km: 12.9 },
+                        { name: '東明國中', km: 13.1 },
+                        { name: '正大筆墨莊', km: 12.6 },
+                        { name: '西螺大橋', km: 27.7 },
+                        { name: '虎尾田徑場', km: 31 },
+                        { name: '虎尾布袋戲館', km: 18.4 }
+                    ]
+                };
+
+                const destinationsFor = (trip) => schoolDestinationTables[trip.origin] || commonDestinations;
+                const findDestination = (trip) => destinationsFor(trip).find(d => d.name === trip.destinationPreset);
+
+                // 套用簡易表固定公里數
+                const applyTableKm = (trip, found) => {
+                    trip.singleKm = found.km;
+                    trip.kmManual = true; // 固定值，不再被自動測距覆蓋
+                    calculateTripMileage(trip);
+                    const rate = trip.transType === 'scooter' ? rates.value.scooterRate : rates.value.carRate;
+                    trip.calcStatus = 'ok';
+                    trip.calcMsg = trip.transType === 'transit'
+                        ? ''
+                        : `依差旅費簡易表帶入：${found.km} km × $${rate} × 2 = $${trip.transCost}`;
+                    if (!trip.mapProofUrl || trip.mapProofAuto || trip.mapProofTable) {
+                        trip.mapProofUrl = `依${trip.origin.replace(/^雲林縣[^縣]{1,3}[鄉鎮市]/, '')}差旅費簡易表（汽車版）：單程 ${found.km} 公里`;
+                        trip.mapProofAuto = false;
+                        trip.mapProofTable = true;
+                    }
+                };
 
                 // 出差報支人基本資料
                 const applicant = ref({
@@ -836,8 +895,19 @@
                     applicant.value.originAddress = schoolAddresses[schoolName] || '';
                     trips.value.forEach(trip => {
                         trip.origin = schoolName;
-                        if (trip.mapProofAuto && trip.destinationPreset) trip.mapProofUrl = getGoogleMapsUrl(trip);
                         trip.kmManual = false;
+                        trip.calcMsg = '';
+                        if (trip.destinationPreset && trip.destinationPreset !== 'custom') {
+                            const found = findDestination(trip);
+                            if (!found) {
+                                trip.destinationPreset = '';   // 新學校沒有此地點，請重新選擇
+                            } else if (found.km !== undefined) {
+                                applyTableKm(trip, found);
+                                return;
+                            }
+                        }
+                        if (trip.mapProofTable) { trip.mapProofUrl = ''; trip.mapProofTable = false; }
+                        if (trip.mapProofAuto && trip.destinationPreset) trip.mapProofUrl = getGoogleMapsUrl(trip);
                         scheduleAutoDistance(trip);
                     });
                 };
@@ -931,7 +1001,7 @@
                     if (trip.transType === 'transit' || trip.kmManual) return;
                     const destText = trip.destinationPreset === 'custom'
                         ? (trip.destinationCustom || '').trim()
-                        : ((commonDestinations.find(d => d.name === trip.destinationPreset) || {}).query || '');
+                        : ((findDestination(trip) || {}).query || '');
                     if (!destText) return;
 
                     const seq = (trip.calcSeq = (trip.calcSeq || 0) + 1);
@@ -992,7 +1062,11 @@
                     trip.kmManual = false;
                     trip.calcMsg = '';
                     if (trip.destinationPreset && trip.destinationPreset !== 'custom') {
-                        const found = commonDestinations.find(d => d.name === trip.destinationPreset);
+                        const found = findDestination(trip);
+                        if (found && found.km !== undefined) {
+                            applyTableKm(trip, found);
+                            return;
+                        }
                         if (found) {
                             trip.singleKm = found.defaultKm; // 先放估值，自動測距成功後會覆蓋
                             calculateTripMileage(trip);
@@ -1005,9 +1079,9 @@
                 const calculateTripMileage = (trip) => {
                     const km = parseFloat(trip.singleKm) || 0;
                     if (trip.transType === 'car') {
-                        trip.transCost = Math.round(km * rates.value.carRate * 2);
+                        trip.transCost = Math.round(km * rates.value.carRate * 2 * 10) / 10;
                     } else if (trip.transType === 'scooter') {
-                        trip.transCost = Math.round(km * rates.value.scooterRate * 2);
+                        trip.transCost = Math.round(km * rates.value.scooterRate * 2 * 10) / 10;
                     }
                 };
 
@@ -1074,7 +1148,7 @@
                     const trans = Number(trip.transCost) || 0;
                     const misc = Number(trip.miscCost) || 0;
                     const lodge = Number(trip.lodgingCost) || 0;
-                    return trans + misc + lodge;
+                    return Math.round((trans + misc + lodge) * 10) / 10;
                 };
 
                 const getDestinationName = (trip) => {
@@ -1085,7 +1159,7 @@
                 };
 
                 const totalTransport = computed(() => {
-                    return trips.value.reduce((sum, t) => sum + (Number(t.transCost) || 0), 0);
+                    return Math.round(trips.value.reduce((sum, t) => sum + (Number(t.transCost) || 0), 0) * 10) / 10;
                 });
 
                 const totalMisc = computed(() => {
@@ -1097,7 +1171,7 @@
                 });
 
                 const totalExpense = computed(() => {
-                    return totalTransport.value + totalMisc.value + totalLodging.value;
+                    return Math.round((totalTransport.value + totalMisc.value + totalLodging.value) * 10) / 10;
                 });
 
                 const totalReceipts = computed(() => {
@@ -1106,7 +1180,7 @@
 
                 // 中文大寫數字轉換
                 const totalExpenseInChinese = computed(() => {
-                    const n = totalExpense.value;
+                    const n = Math.round(totalExpense.value); // 大寫金額四捨五入至整數元
                     if (n === 0) return '新臺幣零元整';
                     
                     const digit = ['零', '壹', '貳', '參', '肆', '伍', '陸', '柒', '捌', '玖'];
@@ -1193,6 +1267,7 @@
                 return {
                     schoolOptions,
                     commonDestinations,
+                    destinationsFor,
                     applicant,
                     rates,
                     setCarRate,
