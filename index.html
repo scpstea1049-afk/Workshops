@@ -79,6 +79,14 @@
         .print-only {
             display: none;
         }
+
+        /* 學校差旅費簡易表 PDF：只在匯出時顯示 */
+        .print-summary { display: none; }
+        @media print {
+            body.mode-summary .print-container { display: none !important; }
+            body.mode-summary .print-summary { display: block !important; }
+            .print-summary table, .print-summary th, .print-summary td { border: 1px solid #000 !important; border-collapse: collapse !important; }
+        }
     </style>
 </head>
 <body class="text-slate-800 antialiased min-h-screen pb-12">
@@ -111,6 +119,9 @@
                 </button>
                 <button @click="downloadOfflinePage" class="px-4 py-2 text-sm font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors flex items-center gap-2">
                     <i class="fa-solid fa-download"></i> 下載離線版網頁
+                </button>
+                <button @click="printSummary" class="px-4 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors flex items-center gap-2" title="依目前出發學校，匯出研習地點／目的地對應的差旅費彙整表">
+                    <i class="fa-solid fa-file-pdf"></i> 學校差旅費彙整 PDF
                 </button>
                 <button @click="triggerPrint" class="px-5 py-2.5 text-sm font-semibold text-white bg-ylblue-600 hover:bg-ylblue-700 rounded-lg shadow-sm transition-all flex items-center gap-2">
                     <i class="fa-solid fa-print"></i> 列印報支單與佐證 (A4)
@@ -146,7 +157,13 @@
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">服務單位/處室</label>
-                                <input v-model="applicant.department" type="text" placeholder="例：教務處" class="w-full rounded-lg border-slate-300 border p-2.5 text-sm">
+                                <select v-model="applicant.department" class="w-full rounded-lg border-slate-300 border p-2.5 text-sm">
+                                    <option value="教務處">教務處</option>
+                                    <option value="總務處">總務處</option>
+                                    <option value="教導處">教導處</option>
+                                    <option value="custom">自訂...</option>
+                                </select>
+                                <input v-if="applicant.department === 'custom'" v-model="applicant.departmentCustom" type="text" placeholder="請輸入處室名稱" class="mt-1 w-full rounded-lg border-slate-300 border p-2 text-sm">
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">職稱</label>
@@ -458,6 +475,40 @@
             </div>
         </div>
 
+        <!-- ================= 學校差旅費彙整表 (匯出 PDF 用) ================= -->
+        <div class="print-summary bg-white text-black p-4 max-w-4xl mx-auto">
+            <h1 class="text-center text-lg font-bold mb-1">{{ summaryTitle }}</h1>
+            <div class="text-center text-xs mb-2">
+                計算標準：{{ rates.carRate }} 元／公里，來回 ×2　｜　出發學校：{{ getSchoolDisplayName() }}　｜　製表日：{{ currentFormattedDate }}
+            </div>
+            <table class="w-full border-collapse border border-black text-xs text-center">
+                <thead>
+                    <tr class="bg-slate-100">
+                        <th class="border border-black p-1 w-24">起點</th>
+                        <th class="border border-black p-1">迄點（研習地點／目的地）</th>
+                        <th class="border border-black p-1 w-16">公里數</th>
+                        <th class="border border-black p-1 w-16">單程費用</th>
+                        <th class="border border-black p-1 w-16">來回費用</th>
+                        <th class="border border-black p-1 w-48">通勤備註</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="(row, i) in summaryRows" :key="i">
+                        <td class="border border-black p-1">{{ summaryOrigin }}</td>
+                        <td class="border border-black p-1">{{ row.dest }}</td>
+                        <td class="border border-black p-1">{{ row.km }}</td>
+                        <td class="border border-black p-1">{{ row.single }}</td>
+                        <td class="border border-black p-1">{{ row.round }}</td>
+                        <td class="border border-black p-1 text-left">{{ rates.carRate }}元x{{ row.km }}公里 x2 = {{ row.round }}元</td>
+                    </tr>
+                    <tr v-if="!summaryRows.length">
+                        <td colspan="6" class="border border-black p-3">尚無可彙整的研習地點，請先於行程中選擇或輸入研習地點與公里數。</td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="mt-2 text-[10px] text-right">{{ summaryNote }}</div>
+        </div>
+
         <!-- ================= 列印專用區域 (A4報支報告表) ================= -->
         <div class="print-only print-container bg-white text-black p-4 max-w-4xl mx-auto">
             
@@ -473,7 +524,7 @@
                     <td class="bg-slate-100 p-1.5 font-bold w-1/6 text-center border border-black">出差人姓名</td>
                     <td class="p-1.5 w-2/6 border border-black">{{ applicant.name || '________' }}</td>
                     <td class="bg-slate-100 p-1.5 font-bold w-1/6 text-center border border-black">職稱 / 單位</td>
-                    <td class="p-1.5 w-2/6 border border-black">{{ applicant.title }} {{ applicant.department }}</td>
+                    <td class="p-1.5 w-2/6 border border-black">{{ applicant.title }} {{ getDepartmentName() }}</td>
                 </tr>
             </table>
 
@@ -787,6 +838,7 @@
                     customSchool: '',
                     originAddress: '',
                     department: '教務處',
+                    departmentCustom: '',
                     title: '教師',
                     name: '',
                     remarks: ''
@@ -1044,6 +1096,12 @@
                     }
                 };
 
+                const getDepartmentName = () => {
+                    return applicant.value.department === 'custom'
+                        ? (applicant.value.departmentCustom || '').trim()
+                        : applicant.value.department;
+                };
+
                 const getSchoolDisplayName = () => {
                     if (applicant.value.school === 'custom') {
                         return applicant.value.customSchool || '雲林縣國民小學';
@@ -1240,6 +1298,49 @@
                     }];
                 };
 
+                // ===== 學校差旅費彙整表（對應研習地點／目的地） =====
+                const shortSchoolName = (name) => (name || '')
+                    .replace(/^雲林縣(立)?[^縣]{1,3}[鄉鎮市]/, '')
+                    .replace(/國民中小學國小部$/, '國小')
+                    .replace(/國民小學$/, '國小');
+                const round1 = (n) => Math.round(n * 10) / 10;
+
+                const summaryOrigin = computed(() => shortSchoolName(getSchoolDisplayName()));
+                const summaryTitle = computed(() => `雲林縣${summaryOrigin.value}差旅交通費簡易表-汽車版`);
+                const summaryFromTable = computed(() => !!schoolDestinationTables[getSchoolDisplayName()]);
+                const summaryRows = computed(() => {
+                    const rate = rates.value.carRate;
+                    const mk = (dest, km) => {
+                        km = Number(km) || 0;
+                        return { dest, km, single: round1(km * rate), round: round1(km * rate * 2) };
+                    };
+                    if (summaryFromTable.value) {
+                        return schoolDestinationTables[getSchoolDisplayName()].map(d => mk(d.name, d.km));
+                    }
+                    // 無該校簡易表：以目前各行程的研習地點與公里數彙整
+                    const seen = new Set();
+                    const rows = [];
+                    trips.value.forEach(t => {
+                        if (t.transType === 'transit') return;
+                        const dest = getDestinationName(t);
+                        if (!dest || dest === '研習地點' || seen.has(dest)) return;
+                        seen.add(dest);
+                        rows.push(mk(dest, t.singleKm));
+                    });
+                    return rows;
+                });
+                const summaryNote = computed(() => summaryFromTable.value
+                    ? '資料來源：學校差旅費簡易表（汽車版）'
+                    : '資料來源：本次填列之行程（公里數依自動測距或手動填寫，請以 Google Map 為準）');
+
+                const printSummary = () => {
+                    document.body.classList.add('mode-summary');
+                    const done = () => { document.body.classList.remove('mode-summary'); window.removeEventListener('afterprint', done); };
+                    window.addEventListener('afterprint', done);
+                    window.print();
+                    setTimeout(done, 1000);
+                };
+
                 const triggerPrint = () => {
                     window.print();
                 };
@@ -1276,6 +1377,7 @@
                     copyExpenseText,
                     onSchoolChange,
                     getSchoolDisplayName,
+                    getDepartmentName,
                     onDestinationChange,
                     scheduleAutoDistance,
                     getMapLocation,
@@ -1301,6 +1403,11 @@
                     formatNumber,
                     resetForm,
                     triggerPrint,
+                    printSummary,
+                    summaryTitle,
+                    summaryOrigin,
+                    summaryRows,
+                    summaryNote,
                     downloadOfflinePage
                 };
             }
