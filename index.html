@@ -389,8 +389,9 @@
                                 <div>
                                     <label class="block text-xs font-medium text-slate-600 mb-1">膳雜費</label>
                                     <select v-model="trip.miscType" @change="onMiscTypeChange(trip)" class="w-full rounded border-slate-300 border p-1.5 text-xs">
-                                        <option value="400">全日膳雜費 ($400)</option>
-                                        <option value="200">半日膳雜費 ($200)</option>
+                                        <option value="88">雜費 半日 ($88)</option>
+                                        <option value="175">雜費 全天 ($175)</option>
+                                        <option value="350">縣外雜費 ($350)</option>
                                         <option value="0">無膳雜費 ($0)</option>
                                         <option value="custom">自訂金額...</option>
                                     </select>
@@ -828,22 +829,14 @@
                 // 複製總金額狀態與精簡複製功能
                 const copied = ref(false);
                 const copyExpenseText = () => {
-                    let tripDetails = trips.value.map((t, idx) => {
-                        let transDesc = '';
-                        if (t.transType === 'car') {
-                            transDesc = `${t.singleKm || 0}km × $${rates.value.carRate} × 2 = $${t.transCost} (汽車)`;
-                        } else if (t.transType === 'scooter') {
-                            transDesc = `${t.singleKm || 0}km × $${rates.value.scooterRate} × 2 = $${t.transCost} (機車)`;
-                        } else {
-                            transDesc = `大眾運輸 $${t.transCost}`;
-                        }
-
-                        return `[行程${idx + 1}] ${formatDate(t.date)} ${t.origin}➔${getDestinationName(t)} | 車資: ${transDesc}`;
-                    }).join('\n');
-
-                    const textToCopy = trips.value.length > 1
-                        ? `${tripDetails}\n車資合計：$${formatNumber(totalTransport.value)}`
-                        : tripDetails;
+                    // 只複製車資資訊，格式同簡易表：3元x12.8公里 x2 = 76.8元
+                    const lines = trips.value.map((t) => {
+                        if (t.transType === 'car') return `${rates.value.carRate}元x${t.singleKm || 0}公里 x2 = ${t.transCost}元`;
+                        if (t.transType === 'scooter') return `${rates.value.scooterRate}元x${t.singleKm || 0}公里 x2 = ${t.transCost}元`;
+                        return `大眾運輸 ${t.transCost}元`;
+                    });
+                    if (lines.length > 1) lines.push(`車資合計：${totalTransport.value}元`);
+                    const textToCopy = lines.join('\n');
 
                     const textarea = document.createElement('textarea');
                     textarea.value = textToCopy;
@@ -874,8 +867,8 @@
                         singleKm: 15,
                         transCost: 90, // 15 * 3 * 2
                         mapProofUrl: '',
-                        miscType: '400',
-                        miscCost: 400,
+                        miscType: '175',
+                        miscCost: 175,
                         lodgingCost: 0,
                         receiptCount: 0
                     }
@@ -1093,8 +1086,9 @@
                 };
 
                 const onMiscTypeChange = (trip) => {
-                    if (trip.miscType === '400') trip.miscCost = 400;
-                    else if (trip.miscType === '200') trip.miscCost = 200;
+                    if (trip.miscType === '88') trip.miscCost = 88;
+                    else if (trip.miscType === '175') trip.miscCost = 175;
+                    else if (trip.miscType === '350') trip.miscCost = 350;
                     else if (trip.miscType === '0') trip.miscCost = 0;
                 };
 
@@ -1109,8 +1103,8 @@
                         singleKm: 10,
                         transCost: 0,
                         mapProofUrl: '',
-                        miscType: '400',
-                        miscCost: 400,
+                        miscType: '175',
+                        miscCost: 175,
                         lodgingCost: 0,
                         receiptCount: 0
                     };
@@ -1239,8 +1233,8 @@
                         singleKm: 15,
                         transCost: 90,
                         mapProofUrl: '',
-                        miscType: '400',
-                        miscCost: 400,
+                        miscType: '175',
+                        miscCost: 175,
                         lodgingCost: 0,
                         receiptCount: 0
                     }];
